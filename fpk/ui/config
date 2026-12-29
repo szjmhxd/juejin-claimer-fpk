@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "juejin-claimer.main": {
+      "title": "掘金签到抽奖",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/juejin-claimer",
+      "gatewaySocket": "app.sock",
+      "url": "/app/juejin-claimer",
+      "allUsers": true
+    }
+  }
+}

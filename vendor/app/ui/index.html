@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>掘金签到抽奖</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="visually-hidden skip-link" href="#view">跳到主要内容</a>
+<div class="app" id="app-root">
+  <div class="split">
+    <aside class="sidebar glass" aria-label="主导航">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M3.5 12h17M6 6l12 12M18 6L6 18"/><circle cx="12" cy="12" r="2.4"/></svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-title">掘金签到抽奖</span>
+          <span class="brand-sub" id="brand-version">签到 + 免费抽奖助手</span>
+        </span>
+      </div>
+      <nav class="nav" aria-label="页面">
+        <button class="sidebar-item" type="button" data-tab="today">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></svg>
+          今日
+        </button>
+        <button class="sidebar-item" type="button" data-tab="history">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4.5v3.6h3.6"/><path d="M12 7.5V12l3 1.8"/></svg>
+          历史
+        </button>
+        <button class="sidebar-item" type="button" data-tab="logs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l3.5 3.5v13.5H7z"/><path d="M14 3.5V7h3.5"/><path d="M9.5 11h6M9.5 14.5h6M9.5 18h4"/></svg>
+          日志
+        </button>
+        <button class="sidebar-item" type="button" data-tab="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.2 5.2l2.1 2.1M16.7 16.7l2.1 2.1M5.2 18.8l2.1-2.1M16.7 7.3l2.1-2.1"/></svg>
+          设置
+        </button>
+      </nav>
+      <div class="sidebar-foot" id="sidebar-foot"></div>
+    </aside>
+
+    <main class="screen" id="main-screen">
+      <header class="toolbar glass">
+        <span class="toolbar-spacer"></span>
+        <div class="toolbar-actions" id="toolbar-actions"></div>
+      </header>
+      <div class="title-row">
+        <h1 class="t-large-title" id="page-title">今日</h1>
+        <span class="t-footnote t-secondary" id="page-sub"></span>
+      </div>
+      <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+      <div id="view" aria-live="polite"></div>
+      <footer class="app-disclaimer" id="app-disclaimer" aria-label="免责声明">
+        <p class="app-disclaimer-text"><strong>免责声明</strong>：本应用为非掘金官方第三方工具，与掘金无任何隶属或合作关系；自动签到、自动抽奖可能违反平台规则并导致账号被限制、暂停或封禁等风险，仅供个人学习与技术研究，不绕过验证码。请自行查阅并遵守掘金最新规则，自行评估风险并优先手动签到抽奖；使用即表示你自行承担相关风险。</p>
+        <button class="btn btn--plain btn--compact disclaimer-more" type="button" id="disclaimer-more">查看完整免责声明</button>
+      </footer>
+    </main>
+  </div>
+
+  <nav class="tabbar glass" aria-label="标签栏">
+    <button class="tab" type="button" data-tab="today">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></svg>
+      今日
+    </button>
+    <button class="tab" type="button" data-tab="history">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4.5v3.6h3.6"/><path d="M12 7.5V12l3 1.8"/></svg>
+      历史
+    </button>
+    <button class="tab" type="button" data-tab="logs">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l3.5 3.5v13.5H7z"/><path d="M14 3.5V7h3.5"/><path d="M9.5 11h6M9.5 14.5h6M9.5 18h4"/></svg>
+      日志
+    </button>
+    <button class="tab" type="button" data-tab="settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.2 5.2l2.1 2.1M16.7 16.7l2.1 2.1M5.2 18.8l2.1-2.1M16.7 7.3l2.1-2.1"/></svg>
+      设置
+    </button>
+  </nav>
+</div>
+
+<dialog class="shot-viewer" id="shot-viewer" aria-label="步骤截图预览">
+  <div class="shot-viewer-inner">
+    <div class="shot-viewer-bar">
+      <div class="shot-viewer-meta">
+        <span class="shot-viewer-title" id="shot-title">截图</span>
+        <span class="shot-viewer-count" id="shot-count"></span>
+      </div>
+      <div class="shot-viewer-actions">
+        <button class="btn btn--tinted btn--compact" type="button" id="shot-prev">上一张</button>
+        <button class="btn btn--tinted btn--compact" type="button" id="shot-next">下一张</button>
+        <a class="btn btn--tinted btn--compact" id="shot-open" href="#" target="_blank" rel="noopener">原图</a>
+        <button class="btn btn--plain btn--compact" type="button" id="shot-close">关闭</button>
+      </div>
+    </div>
+    <div class="shot-viewer-stage"><img class="shot-viewer-img" id="shot-img" alt=""></div>
+    <p class="shot-viewer-caption" id="shot-caption"></p>
+  </div>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

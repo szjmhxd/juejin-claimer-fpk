@@ -1,0 +1,58 @@
+#!/bin/bash
+# 安装后初始化：建日志目录、补权限、生成默认配置（不覆盖已有配置）。
+set -u
+APP_DIR="${TRIM_APPDEST:-/var/apps/juejin-claimer/target}"
+DATA_DIR="${TRIM_PKGVAR:-/var/apps/juejin-claimer/var}"
+ENV_FILE="${DATA_DIR}/juejin-claimer.env"
+mkdir -p "${DATA_DIR}/logs" 2>/dev/null
+if [ ! -f "${APP_DIR}/juejin-claimer.py" ]; then
+  echo "应用文件不完整：缺少 ${APP_DIR}/juejin-claimer.py，请重新安装。" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+  exit 1
+fi
+chmod 755 "${APP_DIR}/juejin-claimer.py" 2>/dev/null || true
+# 图形界面静态资源只需可读；unix socket 由主进程启动时自行创建（目录由 main 脚本确认可写）
+chmod -R a+rX "${APP_DIR}/ui" 2>/dev/null || true
+if [ ! -f "${ENV_FILE}" ]; then
+  cat > "${ENV_FILE}" <<'EOF'
+# 掘金签到抽奖（juejin-claimer）配置文件
+# 修改后可在图形界面「设置」里在线修改并立即生效；手动编辑本文件后需在应用中心重启本应用。
+# 注意：本应用只点击每日免费抽奖，绝不点击 200 矿石等付费抽奖；不要在此添加任何绕过验证码或付费抽奖的选项。
+
+# 飞牛「Chrome 浏览器」(fygo-browser) 的 CDP 网关（只监听回环，默认即可）
+# CDP_BASE=http://127.0.0.1:16002
+
+# Webhook Hub 会话接收 URL（含 Token）。留空则只写本地日志、不发通知。
+# 获取方式：在 Webhook Hub /admin/agent-keys 创建会话并配置接收 URL 后粘贴到图形界面「设置 → 通知与 Webhook」。
+# WEBHOOK_URL=http://100.100.10.77:8787/hook/juejin-claimer/<token>
+
+# 每天定时执行的时刻（本地时间，逗号分隔，最多 12 个）；签到后只抽一次免费奖
+RUN_TIMES=08:30
+
+# 每个时刻额外随机延迟上限（分钟），避免固定秒级触发
+RUN_JITTER_MIN=20
+
+# 失败重试间隔（分钟）与每天自动重试次数
+RETRY_COOLDOWN_MIN=30
+MAX_RETRIES=2
+
+# 置 1 时签到成功与免费抽奖成功都发通知（默认开启）
+NOTIFY_SUCCESS=1
+NOTIFY_FAILURE=1
+NOTIFY_LOGIN_LOST=1
+NOTIFY_UNREACHABLE=1
+
+# 同一失败原因的 Webhook 通知冷却（小时）
+NOTIFY_COOLDOWN_HOURS=6
+
+# 置 1 时只检查登录与状态，不点击签到 / 抽奖（调试用）
+DRY_RUN=0
+
+# 日志切割：每 N 小时或单文件超过 2MB 自动归档，保留最近 N 份；步骤轨迹保留天数
+LOG_ROTATE_HOURS=24
+LOG_KEEP_FILES=14
+JOURNAL_RETENTION_DAYS=30
+EOF
+fi
+chmod 600 "${ENV_FILE}" 2>/dev/null || true
+echo "[$(date '+%F %T')] installed v${TRIM_APPVER:-unknown} arch=$(uname -m)" >> "${DATA_DIR}/logs/lifecycle.log" 2>/dev/null
+exit 0
