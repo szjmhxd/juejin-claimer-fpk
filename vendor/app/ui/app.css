@@ -1169,3 +1169,15 @@ a { color: var(--accent-text); }
   .form-static { flex-wrap: wrap; }
   .form-static .static-value { white-space: normal; text-align: left; }
 }
+
+/* ---------- 通知独立页 ---------- */
+.notify-page { display: flex; flex-direction: column; gap: 0; }
+.notify-page > .list-section-header:first-child { margin-top: 0; }
+.notify-count { margin-left: var(--space-2); font-weight: 400; font-size: var(--text-caption-1); color: var(--label-2); }
+.notify-page .settings-savebar { margin-top: calc(-1 * var(--space-2)); }
+
+/* ---------- Agent Key 明文提示块 ---------- */
+.agent-key-plain { margin-bottom: var(--space-4); }
+.agent-key-plain .import-row { align-items: center; }
+.agent-key-plain .import-row .btn { min-height: 40px; }
+.agent-key-empty { padding: 12px 16px; margin: 0; }

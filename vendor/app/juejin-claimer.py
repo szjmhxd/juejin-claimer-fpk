@@ -34,7 +34,7 @@ from urllib.parse import quote, urlparse
 from urllib.request import Request, ProxyHandler, build_opener
 
 APP_NAME = "juejin-claimer"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 APP_TITLE = "掘金签到抽奖"
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1448,7 +1448,7 @@ def deliver_notification(cfg, state, payload, log, force=False, note="已发送"
             return False
     if not targets:
         if not (cfg.get("WEBHOOK_URL") or "").strip() and not (cfg.get("WEBHOOK_SPECIAL_URL") or "").strip():
-            log("未配置 Webhook 接收 URL：通知只写本地日志（可在界面「设置」或 juejin-claimer.env 配置）", "WARN")
+            log("未配置 Webhook 接收 URL：通知只写本地日志（可在界面「通知」页或 juejin-claimer.env 配置）", "WARN")
             record_notification(state, payload, False, note="未配置 Webhook 接收 URL，未发送")
         else:
             log(f"事件「{event_label(event)}」没有可用的通知渠道，仅写本地记录", "WARN")

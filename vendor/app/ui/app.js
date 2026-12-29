@@ -5,9 +5,9 @@
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 
-  const TABS = ['today', 'history', 'logs', 'settings'];
-  const TAB_TITLES = { today: '今日', history: '历史', logs: '日志', settings: '设置' };
-  const TAB_SUBS = { today: '', history: '', logs: '纯日志与每一步截图轨迹', settings: '定时、通知、登录态与日志' };
+  const TABS = ['today', 'history', 'logs', 'notify', 'settings'];
+  const TAB_TITLES = { today: '今日', history: '历史', logs: '日志', notify: '通知', settings: '设置' };
+  const TAB_SUBS = { today: '', history: '', logs: '纯日志与每一步截图轨迹', notify: 'Webhook 渠道、事件开关、测试与最近记录', settings: '定时、登录态、日志与 Agent API' };
 
   const RUN_STATUS = {
     success: { text: '成功', cls: 'is-ok' },
@@ -36,7 +36,8 @@
     alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l9 15.5H3z"/><path d="M12 9.5v4.5"/><circle cx="12" cy="16.6" r=".6" fill="currentColor"/></svg>',
     info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="8" r=".7" fill="currentColor"/></svg>',
     clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></svg>',
-    empty: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 10h8M8 14h5"/></svg>'
+    empty: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 10h8M8 14h5"/></svg>',
+    external: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 13.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5.5"/></svg>'
   };
 
   const state = {
@@ -69,6 +70,15 @@
     settingsCat: 'schedule',
     settingsMobileDetail: false,
     settingsSaving: false,
+    notifyLoaded: false,
+    notifyLoading: false,
+    notifySaving: false,
+    notifications: [],
+    agentKeys: null,
+    agentKeysLoaded: false,
+    agentKeyPlain: '',
+    agentKeyBase: '',
+    agentKeyBusy: false,
     importStatus: '',
     importStatusCls: '',
     importBusy: false,
@@ -112,6 +122,73 @@
   }
 
   function isWide() { return window.matchMedia('(min-width: 900px)').matches; }
+
+  function isEmbedded() {
+    try { return window.parent !== window; } catch (e) { return true; }
+  }
+
+  // 独立页面：在新标签页打开当前飞牛统一网关地址（如 https://<NAS>/app/juejin-claimer/#/notify），
+  // 飞牛网关会校验同一浏览器的飞牛登录态，所以不需要端口、也不需要应用访问令牌。
+  function openStandalone() {
+    let base;
+    try {
+      base = new URL('', document.baseURI);
+    } catch (e) {
+      base = new URL(location.origin + '/');
+    }
+    const url = base.origin + base.pathname + (location.hash || ('#/' + state.tab));
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  function fmtDateTime(str) {
+    if (!str) return '—';
+    const d = new Date(String(str));
+    if (isNaN(d.getTime())) return String(str);
+    const pad = (n) => String(n).padStart(2, '0');
+    return (d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function formatRemaining(sec) {
+    sec = Math.max(0, Number(sec || 0));
+    if (sec < 60) return sec + ' 秒';
+    const m = Math.floor(sec / 60);
+    if (m < 60) return m + ' 分钟';
+    const h = Math.floor(m / 60);
+    return h + ' 小时 ' + (m % 60) + ' 分';
+  }
+
+  function copyText(text, btn) {
+    const done = () => {
+      toast('已复制到剪贴板', 'ok');
+      if (btn) {
+        const old = btn.textContent;
+        btn.textContent = '已复制';
+        setTimeout(() => { if (btn) btn.textContent = old; }, 1600);
+      }
+    };
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.className = 'visually-hidden';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); done(); }
+      catch (e) { toast('复制失败，请手动选择 Key 文本复制', 'bad'); }
+      ta.remove();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
 
   async function api(path, opts) {
     opts = opts || {};
@@ -182,13 +259,18 @@
     const runner = ov ? ov.runner : '';
     const busy = runner === 'running' || runner === 'queued' || state.runnerBusy;
     $('#toolbar-actions').innerHTML =
-      '<button class="btn btn--tinted btn--compact" type="button" id="toolbar-probe"' + (state.loginBusy ? ' disabled' : '') + '>' +
-        '<span class="btn-label">检测登录态</span>' +
+      '<button class="btn btn--tinted btn--compact" type="button" id="toolbar-standalone" title="在新标签页独立打开本页面（走飞牛统一网关，飞牛登录态自动复用）" aria-label="独立页面打开">' +
+        ICON.external + '<span class="btn-label">独立页面打开</span>' +
+      '</button>' +
+      '<button class="btn btn--tinted btn--compact" type="button" id="toolbar-probe" title="检测飞牛 Chrome 中的掘金登录态" aria-label="检测登录态"' + (state.loginBusy ? ' disabled' : '') + '>' +
+        (state.loginBusy ? '<span class="spinner" aria-hidden="true"></span>' : ICON.check) + '<span class="btn-label">检测登录态</span>' +
       '</button>' +
       '<button class="btn btn--prominent btn--compact" type="button" id="toolbar-run"' + (busy ? ' disabled' : '') + '>' +
         (busy ? '<span class="spinner" aria-hidden="true"></span>' : ICON.play) +
         '<span class="btn-label">' + (busy ? (runner === 'queued' ? '排队中' : '运行中') : '立即执行') + '</span>' +
       '</button>';
+    const standaloneBtn = $('#toolbar-standalone');
+    if (standaloneBtn) standaloneBtn.addEventListener('click', openStandalone);
     const probeBtn = $('#toolbar-probe');
     if (probeBtn) probeBtn.addEventListener('click', () => checkLogin(false));
     const runBtn = $('#toolbar-run');
@@ -201,6 +283,7 @@
     if (state.tab === 'today') renderToday();
     else if (state.tab === 'history') renderHistory();
     else if (state.tab === 'logs') renderLogs();
+    else if (state.tab === 'notify') renderNotify();
     else if (state.tab === 'settings') renderSettings();
   }
 
@@ -215,11 +298,14 @@
       state.overview = data;
       const foot = $('#sidebar-foot');
       if (foot) {
-        foot.innerHTML = '<strong>掘金签到抽奖 v' + esc(data.version) + '</strong>CDP 网关：' + esc(data.cdp_base || '—') + '<div class="sidebar-disclaimer">非官方工具，仅供个人学习研究。自动签到/抽奖存在账号风险，请自行评估并优先手动操作。</div>';
+        foot.innerHTML = '<strong>掘金签到抽奖 v' + esc(data.version) + '</strong>CDP 网关：' + esc(data.cdp_base || '—') +
+          '<div class="mode-note">' + ICON.check + '<span>' + (isEmbedded() ? '飞牛 Web 弹窗 · 统一网关' : '独立页面 · 飞牛统一网关') + '</span></div>' +
+          '<div class="sidebar-disclaimer">非官方工具，仅供个人学习研究。自动签到/抽奖存在账号风险，请自行评估并优先手动操作。</div>';
       }
       const brand = $('#brand-version');
       if (brand) brand.textContent = 'v' + data.version + ' · 签到 + 免费抽奖';
       if (state.tab === 'today') renderToday();
+      if (state.tab === 'notify' && state.notifyLoaded) renderNotify();
       if (state.tab === 'settings' && state.settingsLoaded) renderSettings();
       if (!state.loginProbedOnce && !state.loginBusy) {
         const login = data.login || {};
@@ -1014,9 +1100,9 @@
   // ---------------------------------------------------------------------
   const SETTINGS_CATS = [
     { key: 'schedule', title: '定时任务', sub: '每日运行时刻、随机延迟与重试' },
-    { key: 'notify', title: '通知与 Webhook', sub: 'Webhook Hub 渠道、事件开关与测试' },
     { key: 'login', title: '登录态导入', sub: '导出掘金 Cookie 并导入飞牛 Chrome' },
     { key: 'logs', title: '日志与轨迹', sub: '日志切割、保留份数与轨迹清理' },
+    { key: 'agent', title: 'Agent API 高权限密钥', sub: '生成临时 Key，供 Agent 只读监控与触发执行' },
     { key: 'disclaimer', title: '免责声明', sub: '使用前请阅读（只读）' }
   ];
 
@@ -1037,12 +1123,17 @@
       const nxt = state.overview && state.overview.schedule && state.overview.schedule.next_run;
       return s.run_times + (nxt ? ' · 下次 ' + nxt.text : '');
     }
-    if (cat === 'notify') return s.webhook_url_set ? 'Webhook Hub 已配置' : 'Webhook Hub 未配置';
     if (cat === 'login') {
       const li = loginInfo(state.overview && state.overview.login);
       return '当前：' + li.text;
     }
     if (cat === 'logs') return '每 ' + s.log_rotate_hours + ' 小时切割 · 保留 ' + s.log_keep_files + ' 份';
+    if (cat === 'agent') {
+      const ak = state.agentKeys;
+      if (!ak) return '正在读取…';
+      const active = (ak.keys || []).filter((k) => k.status === 'active').length;
+      return active ? (active + ' 个有效 Key' + (ak.server && ak.server.running ? ' · 监听中' : '')) : '暂无有效 Key';
+    }
     if (cat === 'disclaimer') return '只读';
     return '';
   }
@@ -1098,52 +1189,7 @@
         '</div>' +
       '</div>';
 
-    const notifyPanel =
-      '<div class="settings-panel" data-panel="notify"' + hiddenAttr('notify') + '>' +
-        '<div class="list-section-header">Webhook Hub 接收地址</div>' +
-        '<div class="list">' +
-          '<div class="form-row"><label class="form-label" for="set-webhook-url">统一渠道 URL<small>Webhook Hub 的 /hook/whk_… 地址。保存后不会回显明文；留空保持不变</small></label>' +
-            '<input class="field" id="set-webhook-url" type="password" autocomplete="new-password" spellcheck="false" placeholder="' + esc(s.webhook_url_set ? '已配置：' + s.webhook_url_masked + '（留空保持不变）' : '未配置，粘贴 https://…/hook/whk_…') + '">' +
-            '<p class="settings-field-note ' + (s.webhook_url_set ? 'is-ok' : 'is-warn') + '">' + (s.webhook_url_set ? '当前已配置：' + esc(s.webhook_url_masked) : '当前未配置：所有通知只会写入本地记录与日志，不会推送') + '</p>' +
-            (s.webhook_url_set ? '<div class="settings-inline-actions"><button class="btn btn--danger btn--compact" type="button" id="btn-clear-webhook">清除统一渠道 URL</button></div>' : '') +
-          '</div>' +
-          '<div class="form-row"><label class="form-label" for="set-webhook-special">特殊渠道 URL（登录丢失 / 无法访问）<small>可选。登录失效、风控验证、CDP 不可达等告警优先发到该渠道；留空则仍发统一渠道（若已配置）</small></label>' +
-            '<input class="field" id="set-webhook-special" type="password" autocomplete="new-password" spellcheck="false" placeholder="' + esc(s.webhook_special_set ? '已配置：' + s.webhook_special_masked + '（留空保持不变）' : '未配置') + '">' +
-            '<p class="settings-field-note ' + (s.webhook_special_set ? 'is-ok' : '') + '">' + (s.webhook_special_set ? '当前已配置：' + esc(s.webhook_special_masked) : '当前未配置') + '</p>' +
-            (s.webhook_special_set ? '<div class="settings-inline-actions"><button class="btn btn--danger btn--compact" type="button" id="btn-clear-webhook-special">清除特殊渠道 URL</button></div>' : '') +
-          '</div>' +
-        '</div>' +
-        '<div class="list-section-header">通知事件</div>' +
-        '<div class="list">' +
-          switchRowHtml('notify_success', '每日成功结果', '签到与免费抽奖成功（或今日免费次数已用完）时推送一条汇总') +
-          switchRowHtml('notify_failure', '任务失败', '签到失败、未找到免费抽奖按钮、抽奖结果未确认等失败') +
-          switchRowHtml('notify_login_lost', '登录丢失（统一渠道）', '未登录、登录失效或出现验证码/访问异常时中断并告警') +
-          switchRowHtml('notify_special_login_lost', '登录丢失（特殊渠道）', '需要特殊渠道 URL 已配置，且上方统一渠道登录丢失开关打开时才会发统一渠道') +
-          switchRowHtml('notify_unreachable', '无法访问（统一渠道）', '飞牛 Chrome 浏览器/CDP 网关不可达，或掘金页面打开失败') +
-          switchRowHtml('notify_special_unreachable', '无法访问（特殊渠道）', '需要特殊渠道 URL 已配置') +
-          switchRowHtml('heartbeat_enabled', '定时心跳', '按间隔发送心跳，便于确认应用仍在运行') +
-        '</div>' +
-        '<div class="list-section-header">推送频率与心跳</div>' +
-        '<div class="list">' +
-          '<div class="form-row"><label class="form-label" for="set-notify-cooldown">相同告警冷却时间（小时）<small>登录丢失、无法访问或相同失败在冷却期内不重复推送，0 表示不去重；成功运行后自动清除告警冷却</small></label>' +
-            '<input class="field" id="set-notify-cooldown" type="number" inputmode="numeric" min="0" max="72" step="1" value="' + esc(s.notify_cooldown_hours) + '"></div>' +
-          '<div class="form-row"><label class="form-label" for="set-heartbeat-interval">心跳间隔（分钟）<small>建议 30–720；仅在已配置统一渠道 URL 时发送</small></label>' +
-            '<input class="field" id="set-heartbeat-interval" type="number" inputmode="numeric" min="1" max="1440" step="1" value="' + esc(s.heartbeat_interval_min) + '"></div>' +
-        '</div>' +
-        '<div class="list-section-header">测试通知</div>' +
-        '<div class="card">' +
-          '<p class="form-hint">测试消息会标记为「测试」，不会写入历史；若未配置接收 URL 会提示失败。每个事件可单独测试页面展示。</p>' +
-          '<div class="webhook-test-grid">' +
-            '<button class="btn btn--tinted btn--compact" type="button" data-test-webhook="test">通用测试</button>' +
-            '<button class="btn btn--tinted btn--compact" type="button" data-test-webhook="run_success">模拟成功</button>' +
-            '<button class="btn btn--tinted btn--compact" type="button" data-test-webhook="run_failed">模拟失败</button>' +
-            '<button class="btn btn--tinted btn--compact" type="button" data-test-webhook="login_lost">模拟登录丢失</button>' +
-            '<button class="btn btn--tinted btn--compact" type="button" data-test-webhook="unreachable">模拟无法访问</button>' +
-            '<button class="btn btn--tinted btn--compact" type="button" id="btn-test-heartbeat">发送心跳</button>' +
-          '</div>' +
-        '</div>' +
-      '</div>';
-
+    const agentPanel = agentPanelHtml();
     const loginPanel =
       '<div class="settings-panel" data-panel="login"' + hiddenAttr('login') + '>' +
         '<div class="list-section-header">当前登录态</div>' +
@@ -1209,7 +1255,7 @@
         '</div>' +
       '</div>';
 
-    return schedulePanel + notifyPanel + loginPanel + logsPanel + disclaimerPanel;
+    return schedulePanel + loginPanel + logsPanel + agentPanel + disclaimerPanel;
   }
 
   function switchRowForDryRun() {
@@ -1226,7 +1272,7 @@
       return;
     }
     const cat = state.settingsCat;
-    const showSave = cat !== 'login' && cat !== 'disclaimer';
+    const showSave = cat !== 'login' && cat !== 'disclaimer' && cat !== 'agent';
     view.innerHTML =
       '<div class="settings-workbench' + (state.settingsMobileDetail ? ' is-detail' : '') + '" id="settings-workbench">' +
         '<nav class="settings-nav card" id="settings-nav" aria-label="设置分类">' + settingsNavHtml() + '</nav>' +
@@ -1239,6 +1285,7 @@
         '</section>' +
       '</div>';
     bindSettings();
+    bindAgentKeys();
   }
 
   function bindSettings() {
@@ -1257,13 +1304,6 @@
     }));
     const save = $('#btn-settings-save');
     if (save) save.addEventListener('click', saveSettings);
-    const clearWebhook = $('#btn-clear-webhook');
-    if (clearWebhook) clearWebhook.addEventListener('click', () => clearWebhookUrl('webhook_url'));
-    const clearSpecial = $('#btn-clear-webhook-special');
-    if (clearSpecial) clearSpecial.addEventListener('click', () => clearWebhookUrl('webhook_special_url'));
-    $$('[data-test-webhook]', view).forEach((btn) => btn.addEventListener('click', () => testWebhook(btn.getAttribute('data-test-webhook'), btn)));
-    const hb = $('#btn-test-heartbeat');
-    if (hb) hb.addEventListener('click', () => testHeartbeat(hb));
     const probe = $('#btn-settings-probe');
     if (probe) probe.addEventListener('click', async () => { await checkLogin(false); });
     const imp = $('#btn-import-submit');
@@ -1277,7 +1317,7 @@
     $$('[data-settings-cat]').forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-settings-cat') === cat));
     $$('.settings-panel').forEach((p) => { p.hidden = p.getAttribute('data-panel') !== cat; });
     const savebar = $('.settings-savebar');
-    if (savebar) savebar.hidden = (cat === 'login' || cat === 'disclaimer');
+    if (savebar) savebar.hidden = (cat === 'login' || cat === 'disclaimer' || cat === 'agent');
   }
 
   function readSettingsForm() {
@@ -1344,8 +1384,17 @@
       state.settings = data;
       toast(label + '已清除', 'ok');
       await loadOverview(true);
-      renderSettings();
+      if (state.tab === 'notify') renderNotify();
+      else if (state.tab === 'settings') renderSettings();
     } catch (err) { toast(err.message || '清除失败', 'bad'); }
+  }
+
+  async function refreshNotifyItems() {
+    try {
+      const data = await api('api/notifications');
+      state.notifications = data.items || [];
+      if (state.tab === 'notify') renderNotify();
+    } catch (e) { /* 忽略刷新失败 */ }
   }
 
   async function testWebhook(event, btn) {
@@ -1357,6 +1406,7 @@
       toast(err.message || '发送测试通知失败', 'bad');
     } finally {
       if (btn) btn.disabled = false;
+      refreshNotifyItems();
     }
   }
 
@@ -1369,6 +1419,7 @@
       toast(err.message || '发送心跳失败', 'bad');
     } finally {
       if (btn) btn.disabled = false;
+      refreshNotifyItems();
     }
   }
 
@@ -1431,6 +1482,353 @@
   }
 
   // ---------------------------------------------------------------------
+  // 通知（独立配置页）
+  // ---------------------------------------------------------------------
+  function notifySwitchRow(apiKey, title, desc) {
+    const checked = !!(state.settings && state.settings[apiKey]);
+    return '<div class="form-static">' +
+      '<span class="static-label">' + esc(title) + '<small>' + esc(desc) + '</small></span>' +
+      '<button class="switch" type="button" role="switch" data-notify-setting="' + esc(apiKey) + '" aria-label="' + esc(title) + '" aria-checked="' + (checked ? 'true' : 'false') + '"></button>' +
+    '</div>';
+  }
+
+  function renderNotify() {
+    const view = $('#view');
+    if (!view) return;
+    setPageSub(TAB_SUBS.notify);
+    if (!state.notifyLoaded) {
+      view.innerHTML = '<div class="settings-loading"><span class="spinner" aria-hidden="true"></span> 正在读取通知配置与记录…</div>';
+      return;
+    }
+    const s = state.settings || {};
+    const items = state.notifications || [];
+    const rows = items.length
+      ? items.map((n) => {
+          const ok = !!n.ok;
+          const badge = ok ? '<span class="badge is-ok">已发送</span>' : '<span class="badge is-muted">未发送</span>';
+          const meta = [n.channel ? ('渠道：' + n.channel) : '', n.note || ''].filter(Boolean).join(' · ');
+          return '<div class="result-row" role="listitem">' +
+            '<div class="row-main">' +
+              '<div class="row-title">' + esc(n.time || '') + ' ' + esc(n.label || n.event || '通知') + ' ' + badge + (n.test ? ' <span class="badge is-info">测试</span>' : '') + '</div>' +
+              '<div class="row-sub">' + esc(meta || '—') + '</div>' +
+              (n.message ? '<div class="row-sub">' + esc(n.message) + '</div>' : '') +
+            '</div>' +
+          '</div>';
+        }).join('')
+      : '<div class="empty">' + ICON.empty + '<div class="empty-title">还没有通知记录</div><p class="t-footnote t-secondary">配置 Webhook 后，可以点击上方测试按钮发送一条测试通知。</p></div>';
+
+    view.innerHTML =
+      '<div class="notify-page">' +
+        '<div class="list-section-header">Webhook Hub 接收地址</div>' +
+        '<div class="list">' +
+          '<div class="form-row"><label class="form-label" for="set-webhook-url">统一渠道 URL<small>Webhook Hub 的 /hook/whk_… 地址。保存后不会回显明文；留空保持不变</small></label>' +
+            '<input class="field" id="set-webhook-url" type="password" autocomplete="new-password" spellcheck="false" placeholder="' + esc(s.webhook_url_set ? '已配置：' + s.webhook_url_masked + '（留空保持不变）' : '未配置，粘贴 https://…/hook/whk_…') + '">' +
+            '<p class="settings-field-note ' + (s.webhook_url_set ? 'is-ok' : 'is-warn') + '">' + (s.webhook_url_set ? '当前已配置：' + esc(s.webhook_url_masked) : '当前未配置：所有通知只会写入本地记录与日志，不会推送') + '</p>' +
+            (s.webhook_url_set ? '<div class="settings-inline-actions"><button class="btn btn--danger btn--compact" type="button" id="btn-clear-webhook">清除统一渠道 URL</button></div>' : '') +
+          '</div>' +
+          '<div class="form-row"><label class="form-label" for="set-webhook-special">特殊渠道 URL（登录丢失 / 无法访问）<small>可选。登录失效、风控验证、CDP 不可达等告警优先发到该渠道；留空则仍发统一渠道（若已配置）</small></label>' +
+            '<input class="field" id="set-webhook-special" type="password" autocomplete="new-password" spellcheck="false" placeholder="' + esc(s.webhook_special_set ? '已配置：' + s.webhook_special_masked + '（留空保持不变）' : '未配置') + '">' +
+            '<p class="settings-field-note ' + (s.webhook_special_set ? 'is-ok' : '') + '">' + (s.webhook_special_set ? '当前已配置：' + esc(s.webhook_special_masked) : '当前未配置') + '</p>' +
+            (s.webhook_special_set ? '<div class="settings-inline-actions"><button class="btn btn--danger btn--compact" type="button" id="btn-clear-webhook-special">清除特殊渠道 URL</button></div>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="list-section-header">通知事件</div>' +
+        '<div class="list">' +
+          notifySwitchRow('notify_success', '每日成功结果', '签到与免费抽奖成功（或今日免费次数已用完）时推送一条汇总') +
+          notifySwitchRow('notify_failure', '任务失败', '签到失败、未找到免费抽奖按钮、抽奖结果未确认等失败') +
+          notifySwitchRow('notify_login_lost', '登录丢失（统一渠道）', '未登录、登录失效或出现验证码/访问异常时中断并告警') +
+          notifySwitchRow('notify_special_login_lost', '登录丢失（特殊渠道）', '需要特殊渠道 URL 已配置，且上方统一渠道登录丢失开关打开时才会发统一渠道') +
+          notifySwitchRow('notify_unreachable', '无法访问（统一渠道）', '飞牛 Chrome 浏览器/CDP 网关不可达，或掘金页面打开失败') +
+          notifySwitchRow('notify_special_unreachable', '无法访问（特殊渠道）', '需要特殊渠道 URL 已配置') +
+          notifySwitchRow('heartbeat_enabled', '定时心跳', '按间隔发送心跳，便于确认应用仍在运行') +
+        '</div>' +
+        '<div class="list-section-header">推送频率与心跳</div>' +
+        '<div class="list">' +
+          '<div class="form-row"><label class="form-label" for="set-notify-cooldown">相同告警冷却时间（小时）<small>登录丢失、无法访问或相同失败在冷却期内不重复推送，0 表示不去重；成功运行后自动清除告警冷却</small></label>' +
+            '<input class="field" id="set-notify-cooldown" type="number" inputmode="numeric" min="0" max="72" step="1" value="' + esc(s.notify_cooldown_hours) + '"></div>' +
+          '<div class="form-row"><label class="form-label" for="set-heartbeat-interval">心跳间隔（分钟）<small>建议 30–720；仅在已配置统一渠道 URL 时发送</small></label>' +
+            '<input class="field" id="set-heartbeat-interval" type="number" inputmode="numeric" min="1" max="1440" step="1" value="' + esc(s.heartbeat_interval_min) + '"></div>' +
+        '</div>' +
+        '<div class="settings-savebar">' +
+          '<button class="btn btn--prominent btn--block" type="button" id="btn-notify-save"' + (state.notifySaving ? ' disabled' : '') + '>' + (state.notifySaving ? '<span class="spinner" aria-hidden="true"></span>保存中…' : '保存通知配置') + '</button>' +
+        '</div>' +
+        '<div class="list-section-header row-between"><span>测试通知</span><button class="btn btn--tinted btn--compact" type="button" id="btn-notify-refresh">刷新记录</button></div>' +
+        '<div class="card">' +
+          '<p class="form-hint">测试消息会标记为「测试」，不会写入签到历史；若未配置接收 URL 会提示失败。每个事件可单独测试页面展示。</p>' +
+          '<div class="webhook-test-grid">' +
+            '<button class="btn btn--tinted btn--compact" type="button" data-test-webhook="test">通用测试</button>' +
+            '<button class="btn btn--tinted btn--compact" type="button" data-test-webhook="run_success">模拟成功</button>' +
+            '<button class="btn btn--tinted btn--compact" type="button" data-test-webhook="run_failed">模拟失败</button>' +
+            '<button class="btn btn--tinted btn--compact" type="button" data-test-webhook="login_lost">模拟登录丢失</button>' +
+            '<button class="btn btn--tinted btn--compact" type="button" data-test-webhook="unreachable">模拟无法访问</button>' +
+            '<button class="btn btn--tinted btn--compact" type="button" id="btn-test-heartbeat">发送心跳</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="list-section-header">最近通知记录<small class="notify-count">最近 ' + items.length + ' 条（最多保留 100 条，只展示最近 60 条）</small></div>' +
+        '<div class="list" role="list">' + rows + '</div>' +
+      '</div>';
+    bindNotify();
+  }
+
+  async function loadNotify() {
+    if (state.notifyLoading) return;
+    state.notifyLoading = true;
+    renderNotify();
+    try {
+      const [settings, notifs] = await Promise.all([api('api/settings'), api('api/notifications')]);
+      state.settings = settings;
+      state.settingsLoaded = true;
+      state.notifications = notifs.items || [];
+      state.notifyLoaded = true;
+    } catch (err) {
+      toast(err.message || '加载通知配置失败', 'bad');
+      if (!state.settings) state.notifyLoaded = true;
+    } finally {
+      state.notifyLoading = false;
+      if (state.tab === 'notify') renderNotify();
+    }
+  }
+
+  function readNotifyForm() {
+    const body = {};
+    const val = (id) => { const n = document.getElementById(id); return n ? n.value : null; };
+    const num = (id, label) => {
+      const v = val(id);
+      if (v === null) return undefined;
+      const n = Number(v);
+      if (!Number.isFinite(n) || String(v).trim() === '') throw new Error(label + ' 应为数字');
+      return n;
+    };
+    if (val('set-notify-cooldown') !== null) body.notify_cooldown_hours = num('set-notify-cooldown', '告警冷却时间');
+    if (val('set-heartbeat-interval') !== null) body.heartbeat_interval_min = num('set-heartbeat-interval', '心跳间隔');
+    const wh = val('set-webhook-url');
+    if (wh && wh.trim()) body.webhook_url = wh.trim();
+    const ws = val('set-webhook-special');
+    if (ws && ws.trim()) body.webhook_special_url = ws.trim();
+    $$('.switch[data-notify-setting]', $('#view')).forEach((sw) => {
+      body[sw.getAttribute('data-notify-setting')] = sw.getAttribute('aria-checked') === 'true';
+    });
+    return body;
+  }
+
+  async function saveNotify() {
+    if (state.notifySaving) return;
+    let body;
+    try { body = readNotifyForm(); } catch (err) { toast(err.message, 'bad'); return; }
+    state.notifySaving = true;
+    const save = $('#btn-notify-save');
+    if (save) { save.disabled = true; save.innerHTML = '<span class="spinner" aria-hidden="true"></span>保存中…'; }
+    try {
+      const data = await api('api/settings', { method: 'POST', body: body });
+      state.settings = data;
+      state.notifySaving = false;
+      toast(data.message || '通知配置已保存', 'ok');
+      await loadOverview(true);
+      renderNotify();
+    } catch (err) {
+      state.notifySaving = false;
+      toast(err.message || '保存通知配置失败', 'bad');
+      renderNotify();
+    }
+  }
+
+  function bindNotify() {
+    const view = $('#view');
+    $$('.switch[data-notify-setting]', view).forEach((sw) => sw.addEventListener('click', () => {
+      const on = sw.getAttribute('aria-checked') === 'true';
+      sw.setAttribute('aria-checked', on ? 'false' : 'true');
+    }));
+    const save = $('#btn-notify-save');
+    if (save) save.addEventListener('click', saveNotify);
+    const clearWebhook = $('#btn-clear-webhook');
+    if (clearWebhook) clearWebhook.addEventListener('click', () => clearWebhookUrl('webhook_url'));
+    const clearSpecial = $('#btn-clear-webhook-special');
+    if (clearSpecial) clearSpecial.addEventListener('click', () => clearWebhookUrl('webhook_special_url'));
+    $$('[data-test-webhook]', view).forEach((btn) => btn.addEventListener('click', () => testWebhook(btn.getAttribute('data-test-webhook'), btn)));
+    const hb = $('#btn-test-heartbeat');
+    if (hb) hb.addEventListener('click', () => testHeartbeat(hb));
+    const refresh = $('#btn-notify-refresh');
+    if (refresh) refresh.addEventListener('click', () => loadNotify());
+  }
+
+  // ---------------------------------------------------------------------
+  // Agent API 高权限 Key
+  // ---------------------------------------------------------------------
+  function agentApiBase(srv) {
+    let host = (srv && srv.host) ? String(srv.host) : '0.0.0.0';
+    const port = (srv && srv.port) ? srv.port : 8641;
+    if (host === '0.0.0.0' || host === '::' || host === '') host = location.hostname || 'NAS-IP';
+    return 'http://' + host + ':' + port;
+  }
+
+  function agentPanelHtml() {
+    const ak = state.agentKeys;
+    const hidden = state.settingsCat === 'agent' ? '' : ' hidden';
+    if (!ak) {
+      return '<div class="settings-panel" data-panel="agent"' + hidden + '>' +
+        '<div class="list-section-header">Agent API 高权限密钥</div>' +
+        '<div class="settings-loading"><span class="spinner" aria-hidden="true"></span> 正在读取 Agent Key 信息…</div>' +
+      '</div>';
+    }
+    const keys = ak.keys || [];
+    const srv = ak.server || { running: false, host: '0.0.0.0', port: ak.default_port || 8641, error: '' };
+    const ttlMin = ak.min_ttl_minutes || 1, ttlMax = ak.max_ttl_minutes || 1440, ttlDefault = ak.default_ttl_minutes || 60;
+    const base = state.agentKeyBase || agentApiBase(srv);
+    let plain = '';
+    if (state.agentKeyPlain) {
+      const token = state.agentKeyPlain;
+      plain =
+        '<div class="list agent-key-plain">' +
+          '<div class="import-block">' +
+            '<p class="agent-key-plain-title">新 Key 明文只显示这一次，请立即复制保存（刷新或离开页面后不再显示）</p>' +
+            '<code class="code-inline agent-key-code" id="agent-key-plain-text">' + esc(token) + '</code>' +
+            '<div class="import-row">' +
+              '<button type="button" class="btn btn--tinted btn--compact" id="btn-agent-copy">复制 Key</button>' +
+              '<button type="button" class="btn btn--plain btn--compact" id="btn-agent-hide">我已保存，隐藏</button>' +
+            '</div>' +
+            '<p class="form-hint">API 地址：' + esc(base) + '/api/agent</p>' +
+            '<code class="code-inline agent-key-code">curl -H "Authorization: Bearer ' + esc(token.slice(0, 12)) + '…" ' + esc(base) + '/api/agent/status</code>' +
+          '</div>' +
+        '</div>';
+    }
+    const keyRows = keys.length ? keys.map((k) => {
+      const active = k.status === 'active';
+      const stText = active ? '有效' : (k.status === 'expired' ? '已过期' : '已吊销');
+      const cls = active ? 'is-ok' : (k.status === 'expired' ? 'is-warn' : 'is-muted');
+      let sub = '前缀 ' + (k.prefix || '—') + ' · 有效期 ' + (k.ttl_minutes || '—') + ' 分钟 · 到期 ' + fmtDateTime(k.expires_at);
+      if (active) sub += '（剩余 ' + formatRemaining(k.remaining_sec) + '）';
+      sub += k.last_used_at ? (' · 最近使用 ' + fmtDateTime(k.last_used_at)) : ' · 尚未使用';
+      const scopeText = (k.scope_labels && k.scope_labels.length) ? k.scope_labels.join(' + ') : (k.scopes || []).join(' + ');
+      return '<div class="agent-key-row">' +
+        '<div class="row-main">' +
+          '<span class="row-title">' + esc(k.name || '未命名') + '</span>' +
+          '<span class="row-sub">' + esc(sub) + '</span>' +
+          '<span class="row-sub">权限：' + esc(scopeText || '—') + '</span>' +
+        '</div>' +
+        '<span class="badge ' + cls + '">' + stText + '</span>' +
+        (active ? '<button type="button" class="btn btn--danger btn--compact" data-agent-revoke="' + esc(k.id) + '" data-agent-name="' + esc(k.name || '') + '">吊销</button>' : '') +
+      '</div>';
+    }).join('') : '<p class="form-hint agent-key-empty">暂无 Agent Key 记录。</p>';
+
+    return '<div class="settings-panel" data-panel="agent"' + hidden + '>' +
+      '<div class="list-section-header">Agent API 高权限密钥</div>' +
+      '<div class="list">' +
+        '<div class="import-block">' +
+          '<p class="import-text">生成带有效期的高权限临时 Key，让 Agent 通过独立 API 实时读取运行状态、运行轨迹与每步截图、日志，并可触发立即执行（含试运行）、检测登录态、测试通知与切割日志。明文只显示一次，服务端只保存 SHA-256；到期或吊销后立即返回 401。</p>' +
+          '<p class="form-hint">' + (srv.running
+            ? ('Agent API 正在监听 ' + esc((srv.host || '0.0.0.0') + ':' + (srv.port || 8641)) + '（请求头 Authorization: Bearer &lt;Key&gt; 或 X-API-Key）。若从其他设备访问，请把地址中的 0.0.0.0 换成飞牛 NAS 的局域网 / Tailscale 地址；当前页面给出的示例地址：' + esc(base) + '/api/agent')
+            : ('Agent API 尚未监听：生成第一个有效 Key 后会自动监听独立端口 ' + esc(srv.port || ak.default_port || 8641) + '；管理页面本身仍只走飞牛统一网关，不占页面端口。')) + '</p>' +
+          (srv.error ? '<p class="agent-key-error">监听异常：' + esc(srv.error) + '</p>' : '') +
+          '<p class="form-hint">常用接口：GET /api/agent/status · /journal/latest · /journal/file?run=&amp;name= · /logs · /notifications · POST /api/agent/actions/run-now（实时轮询建议 1–2 秒）。</p>' +
+        '</div>' +
+      '</div>' +
+      plain +
+      '<div class="list-section-header">生成新的 Key</div>' +
+      '<div class="list">' +
+        '<div class="form-row"><label class="form-label" for="agent-key-name">用途 / 调试人<small>会写入日志，用来区分是哪位 Agent 在调用</small></label>' +
+          '<input class="field" id="agent-key-name" type="text" maxlength="60" placeholder="例如：调试免费抽奖 / Trae Agent" autocomplete="off"></div>' +
+        '<div class="form-row"><label class="form-label" for="agent-key-ttl">有效期（分钟）<small>默认 ' + ttlDefault + ' 分钟，范围 ' + ttlMin + '–' + ttlMax + ' 分钟（最长 24 小时）；到期自动失效</small></label>' +
+          '<input class="field" id="agent-key-ttl" type="number" min="' + ttlMin + '" max="' + ttlMax + '" step="1" value="' + ttlDefault + '" inputmode="numeric"></div>' +
+        '<div class="form-static">' +
+          '<span class="static-label">权限范围<small>高权限：读取全部监控数据 + 触发立即执行 / 试运行 / 登录检测 / 测试通知 / 心跳 / 切割日志；不能管理其他 Key</small></span>' +
+          '<span class="static-value">读取 + 触发</span>' +
+        '</div>' +
+        '<div class="form-static">' +
+          '<span class="static-label">已生成的 Key<small>' + (keys.length ? '共 ' + keys.length + ' 条记录（含已过期 / 已吊销）' : '暂无') + '</small></span>' +
+          '<button type="button" class="btn btn--tinted btn--compact" id="btn-agent-create"' + (state.agentKeyBusy ? ' disabled' : '') + '>生成高权限 Key</button>' +
+        '</div>' +
+      '</div>' +
+      (keys.length ? '<div class="list-section-header">Key 列表</div><div class="list agent-key-list">' + keyRows + '</div>' : '') +
+      '<p class="form-hint">Key 保存在数据目录 agent_keys.json（只存 SHA-256 摘要）；Agent 调用时带 Authorization: Bearer jjk_… 或 X-API-Key。Agent API 默认监听 0.0.0.0:8641，可用环境变量 AGENT_API_HOST / AGENT_API_PORT 修改。</p>' +
+    '</div>';
+  }
+
+  async function loadAgentKeys() {
+    try {
+      const data = await api('api/agent-keys');
+      state.agentKeys = data;
+      state.agentKeysLoaded = true;
+    } catch (err) {
+      state.agentKeys = { ok: false, keys: [], server: { running: false, error: err.message || '读取失败' } };
+      state.agentKeysLoaded = true;
+      toast(err.message || '加载 Agent Key 信息失败', 'bad');
+    }
+    if (state.tab === 'settings' && state.settingsLoaded) renderSettings();
+  }
+
+  function bindAgentKeys() {
+    const createBtn = $('#btn-agent-create');
+    if (createBtn) createBtn.addEventListener('click', () => createAgentKey(createBtn));
+    const copyBtn = $('#btn-agent-copy');
+    if (copyBtn) copyBtn.addEventListener('click', () => copyText(state.agentKeyPlain || '', copyBtn));
+    const hideBtn = $('#btn-agent-hide');
+    if (hideBtn) hideBtn.addEventListener('click', () => { state.agentKeyPlain = ''; renderSettings(); });
+    $$('[data-agent-revoke]', $('#view')).forEach((btn) => btn.addEventListener('click', () => {
+      if (btn.dataset.armed !== '1') {
+        btn.dataset.armed = '1';
+        btn.textContent = '确认吊销';
+        toast('再次点击将吊销「' + (btn.dataset.agentName || '') + '」的 Key', 'info');
+        setTimeout(() => { if (btn && btn.dataset.armed === '1') { btn.dataset.armed = ''; btn.textContent = '吊销'; } }, 4000);
+        return;
+      }
+      revokeAgentKey(btn, btn.dataset.agentRevoke, btn.dataset.agentName || '');
+    }));
+  }
+
+  async function createAgentKey(btn) {
+    if (state.agentKeyBusy) return;
+    const nameInput = $('#agent-key-name');
+    const ttlInput = $('#agent-key-ttl');
+    const ak = state.agentKeys || {};
+    const ttlMin = ak.min_ttl_minutes || 1, ttlMax = ak.max_ttl_minutes || 1440;
+    const name = nameInput ? (nameInput.value || '').trim() : '';
+    if (!name) { toast('请填写用途 / 调试人名称', 'bad'); if (nameInput) nameInput.focus(); return; }
+    const ttl = parseInt(ttlInput ? ttlInput.value : '', 10);
+    if (isNaN(ttl) || ttl < ttlMin || ttl > ttlMax) {
+      toast('有效期应为 ' + ttlMin + '–' + ttlMax + ' 分钟的整数', 'bad');
+      if (ttlInput) ttlInput.focus();
+      return;
+    }
+    state.agentKeyBusy = true;
+    if (btn) { btn.disabled = true; btn.textContent = '生成中…'; }
+    try {
+      const res = await api('api/agent-keys', { method: 'POST', body: { name: name, ttl_minutes: ttl } });
+      state.agentKeyPlain = res.key || '';
+      state.agentKeyBase = agentApiBase(res.server || (state.agentKeys && state.agentKeys.server) || {});
+      state.agentKeys = Object.assign({}, state.agentKeys || {}, {
+        keys: res.keys || [],
+        server: res.server || (state.agentKeys && state.agentKeys.server) || {}
+      });
+      state.agentKeyBusy = false;
+      toast(res.message || '已生成高权限 Key', 'ok');
+      renderSettings();
+      const plain = $('.agent-key-plain');
+      if (plain && plain.scrollIntoView) plain.scrollIntoView({ block: 'nearest' });
+    } catch (err) {
+      state.agentKeyBusy = false;
+      toast(err.message || '生成 Key 失败', 'bad');
+      renderSettings();
+    }
+  }
+
+  async function revokeAgentKey(btn, id, name) {
+    if (!id) return;
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api('api/agent-keys/revoke', { method: 'POST', body: { id: id } });
+      state.agentKeys = Object.assign({}, state.agentKeys || {}, {
+        keys: res.keys || [],
+        server: res.server || (state.agentKeys && state.agentKeys.server) || {}
+      });
+      toast('已吊销「' + (name || '') + '」的 Key；如它在页面里显示过，请同时刷新', 'ok');
+      renderSettings();
+    } catch (err) {
+      if (btn) btn.disabled = false;
+      toast(err.message || '吊销失败', 'bad');
+    }
+  }
+
+  // ---------------------------------------------------------------------
   // 页面切换 / 启动
   // ---------------------------------------------------------------------
   function switchTab(tab) {
@@ -1442,7 +1840,8 @@
     clearTimers();
     if (tab === 'history') { state.historyLoaded = false; }
     if (tab === 'logs') { state.logsMobileDetail = false; }
-    if (tab === 'settings') { state.settingsLoaded = false; state.settingsMobileDetail = false; }
+    if (tab === 'notify') { state.notifyLoaded = false; }
+    if (tab === 'settings') { state.settingsLoaded = false; state.settingsMobileDetail = false; state.agentKeys = null; state.agentKeysLoaded = false; }
     updateNav();
     renderToolbar();
     if (tab === 'today') {
@@ -1474,6 +1873,11 @@
         if (state.logsMode === 'raw' && state.logsSelected === 'current') refreshRawTerminal(true);
       }
       startLogsPolling();
+    } else if (tab === 'notify') {
+      setPageSub(TAB_SUBS.notify);
+      if (!state.overview) loadOverview(true);
+      renderNotify();
+      loadNotify();
     } else if (tab === 'settings') {
       setPageSub(TAB_SUBS.settings);
       if (!state.overview) loadOverview(true);
@@ -1481,6 +1885,7 @@
         $('#view').innerHTML = '<div class="settings-loading"><span class="spinner" aria-hidden="true"></span> 正在读取设置…</div>';
       }
       loadSettings();
+      loadAgentKeys();
     }
     // 滚动回页面顶部
     window.scrollTo({ top: 0, behavior: 'auto' });

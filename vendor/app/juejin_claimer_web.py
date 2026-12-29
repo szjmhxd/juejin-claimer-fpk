@@ -28,6 +28,8 @@ except ImportError:  # pragma: no cover
     UnixStreamServer = None
 from urllib.parse import parse_qs, quote, urlparse
 
+import juejin_agent_api
+
 DEFAULT_WEB_PORT = 39394
 MAX_BODY_BYTES = 256 * 1024
 PREFIXES = ("/app/juejin-claimer",)
@@ -90,6 +92,8 @@ class WebContext:
         self.log = log
         self.runner = runner
         self.data_dir = getattr(app, "DATA_DIR", None) or app.resolve_data_dir()
+        self.agent_store = None
+        self.agent_server = None
 
     def _state(self):
         st = getattr(self.runner, "state", None) if self.runner is not None else None
@@ -294,6 +298,61 @@ class WebContext:
         state = self._state()
         ok = app.maybe_send_heartbeat(self.cfg, state, self.log, self.runner, force=True)
         return 200, {"ok": bool(ok), "sent": bool(ok), "message": ("心跳已发送" if ok else "未发送：请检查 Webhook URL 配置与网络（详见日志）")}
+
+    # ---- Agent API 高权限临时 Key ----
+    def api_agent_keys(self):
+        server = self.agent_server.status() if self.agent_server else {}
+        keys = self.agent_store.list_keys() if self.agent_store else []
+        return {
+            "ok": True,
+            "keys": keys,
+            "server": server,
+            "default_ttl_minutes": juejin_agent_api.DEFAULT_TTL_MINUTES,
+            "min_ttl_minutes": juejin_agent_api.MIN_TTL_MINUTES,
+            "max_ttl_minutes": juejin_agent_api.MAX_TTL_MINUTES,
+            "default_port": juejin_agent_api.DEFAULT_AGENT_PORT,
+            "scopes": list(juejin_agent_api.SCOPES),
+            "scope_labels": juejin_agent_api.SCOPE_LABELS,
+            "has_store": self.agent_store is not None,
+        }
+
+    def api_agent_key_create(self, payload):
+        if not self.agent_store or not self.agent_server:
+            return 500, {"ok": False, "message": "Agent API 未初始化，请确认应用以守护进程模式启动"}
+        payload = payload or {}
+        try:
+            rec, token = self.agent_store.create(
+                name=payload.get("name"),
+                ttl_minutes=payload.get("ttl_minutes", juejin_agent_api.DEFAULT_TTL_MINUTES),
+            )
+        except ValueError as exc:
+            return 400, {"ok": False, "message": str(exc)}
+        except OSError as exc:
+            return 500, {"ok": False, "message": f"保存 Key 失败：{exc}"}
+        started = self.agent_server.ensure_started()
+        status = self.agent_server.status()
+        self.log(f"已生成 Agent API 高权限 Key：{rec['name']}（id={rec['id']}，有效期 {rec['ttl_minutes']} 分钟，权限 {','.join(rec['scopes'])}）")
+        msg = f"已生成高权限 Key，有效期 {rec['ttl_minutes']} 分钟。明文只显示这一次，请立即复制保存"
+        if not started:
+            msg += f"。注意：Agent API 监听启动失败（{status.get('error') or '端口不可用'}），请检查端口占用或修改 AGENT_API_PORT"
+        return 200, {"ok": True, "key": token, "record": rec, "server": status, "message": msg,
+                     "keys": self.agent_store.list_keys()}
+
+    def api_agent_key_revoke(self, payload):
+        if not self.agent_store:
+            return 500, {"ok": False, "message": "Agent API 未初始化"}
+        key_id = str((payload or {}).get("id") or "").strip()
+        if not key_id:
+            return 400, {"ok": False, "message": "缺少要吊销的 Key id"}
+        if not self.agent_store.revoke(key_id):
+            return 404, {"ok": False, "message": "Key 不存在或已经吊销"}
+        self.log(f"已吊销 Agent API Key：id={key_id}")
+        if self.agent_server and self.agent_store.active_count() == 0:
+            self.agent_server.stop()
+            self.log("Agent 调试 API 已停止监听（当前没有有效 Key）")
+        return 200, {"ok": True, "message": "已吊销该 Key，之后用它会返回 401",
+                     "keys": self.agent_store.list_keys(),
+                     "server": self.agent_server.status() if self.agent_server else {}}
 
     # ---- 设置 ----
     def api_settings_get(self):
@@ -527,6 +586,8 @@ def _make_handler(ctx):
                         return self._serve_file(full, ctype, download_name=None, inline=True, head_only=head_only)
                     if path == "/api/settings":
                         return self._json(200, ctx.api_settings_get())
+                    if path == "/api/agent-keys":
+                        return self._json(200, ctx.api_agent_keys())
                     if os.path.splitext(path)[1].lower() in (".js", ".css", ".svg", ".png", ".ico"):
                         ctx.log(f"Web 静态资源 404: raw={raw_path} path={path}", "WARN")
                     return self._json(404, {"ok": False, "error": "not found", "path": path})
@@ -552,6 +613,12 @@ def _make_handler(ctx):
                         return self._json(code, payload)
                     if path == "/api/logs/rotate":
                         code, payload = ctx.api_log_rotate()
+                        return self._json(code, payload)
+                    if path == "/api/agent-keys":
+                        code, payload = ctx.api_agent_key_create(body)
+                        return self._json(code, payload)
+                    if path == "/api/agent-keys/revoke":
+                        code, payload = ctx.api_agent_key_revoke(body)
                         return self._json(code, payload)
                     return self._json(404, {"ok": False, "error": "not found", "path": path})
                 return self._json(405, {"ok": False, "error": "method not allowed"})
@@ -593,11 +660,17 @@ class WebServers:
         self.unix = []
         self.urls = []
         self._closed = False
+        self.agent_server = None
 
     def shutdown_all(self):
         if self._closed:
             return
         self._closed = True
+        if self.agent_server is not None:
+            try:
+                self.agent_server.stop()
+            except Exception:  # noqa: BLE001
+                pass
         if self.tcp is not None:
             try:
                 self.tcp.shutdown()
@@ -621,6 +694,11 @@ def start_servers(app, cfg, log, runner=None, host=None, port=None, bind_sockets
     ctx = WebContext(app, cfg, log, runner)
     handler = _make_handler(ctx)
     res = WebServers()
+    try:
+        _, agent_srv = juejin_agent_api.start_agent_api(app, cfg, log, runner, ctx)
+        res.agent_server = agent_srv
+    except Exception as exc:  # noqa: BLE001
+        log(f"Agent 调试 API 初始化失败（不影响页面与签到）：{exc}", "WARN")
     if tcp is None:
         tcp = bool(host) or bool(port) or cfg.bool("WEB_TCP")
     if tcp:

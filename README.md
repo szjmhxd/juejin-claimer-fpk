@@ -18,33 +18,34 @@
 ## 功能特性
 
 - **原生 fnOS fpk**：`appname=juejin-claimer`、`platform=all`、`run-as: root`，桌面图标 + 飞牛统一网关（Unix Socket，不监听页面 TCP 端口、不需要访问令牌/密码）。
-- **Apple 风格管理界面**：四页「今日 / 历史 / 日志 / 设置」，跟随系统深浅色，窄屏自适应。
+- **Apple 风格管理界面**：五页「今日 / 历史 / 日志 / 通知 / 设置」，跟随系统深浅色，窄屏自适应；工具栏始终提供「独立页面打开」按钮，可在新标签页打开当前飞牛统一网关地址（`/app/juejin-claimer/` + 当前页 hash），自动复用飞牛登录态，无需端口或访问令牌。
   - **今日**：今日签到与免费抽奖结果、奖品与矿石变化、下次自动运行时间、登录态卡片、立即执行 / 立即签到并抽奖 / 查看运行轨迹。
   - **历史**：运行记录列表（全部 / 成功 / 失败 / 无法访问），显示签到、抽奖、奖品与摘要，可跳转查看每次运行的步骤轨迹。
   - **日志**：左侧筛选列表 + 右侧详情，分为：
     - **纯日志**：固定深色终端（背景 `#0F1B2D`、正文 `#ECECEC`、次要文字 `#A9B8CC`），每 2 秒自动刷新、可暂停、立即刷新、立即切割、下载当前日志、查看历史归档原文。
     - **每一步截图日志**：按运行记录筛选，展示每一步动作、说明、点击坐标与按钮文案、页面 URL、截图缩略图；点击截图在本页弹层放大并支持上一张 / 下一张。
-  - **设置**：五分类菜单（定时任务 / 通知与 Webhook / 登录态导入 / 日志与轨迹 / 免责声明），切换分类保留未保存修改；可在线保存设置、测试通知、导入 Cookie JSON、探测登录态、切割日志。
+  - **通知**：独立配置页，集中管理 Webhook 统一渠道 / 特殊渠道 URL、七项事件与心跳开关、告警冷却与心跳间隔、保存按钮、六种测试通知（通用 / 成功 / 失败 / 登录丢失 / 无法访问 / 心跳）以及最近通知记录（发送状态、渠道、失败原因与消息摘要，最多展示最近 60 条）。
+  - **设置**：五分类菜单（定时任务 / 登录态导入 / 日志与轨迹 / Agent API 高权限密钥 / 免责声明），切换分类保留未保存修改；可在线保存定时与日志设置、导入 Cookie JSON、探测登录态、切割日志、生成 / 吊销 Agent API 临时 Key。
 - **运行轨迹与截图**：每次运行写入 `journal/<run_id>/journal.json` 与 `step-NN.png`，记录打开签到页、检查登录与签到状态、点击签到、进入抽奖页、判定免费抽奖、点击免费抽奖、抽奖结果、收下奖励等步骤；默认保留最近 30 次 / `JOURNAL_RETENTION_DAYS` 天。
 - **日志切割**：默认每 24 小时或单文件超过 2MB 自动归档到 `logs/archive/claimer-YYYYMMDD-HHMMSS.log`，保留最近 14 份。
 - **登录态探测与导入**：进入页面可自动探测 CDP 网关与掘金登录态；若飞牛 Chrome 里难以完成登录，可用 `scripts/export_juejin_cookies.py` 从本机 Edge / Chrome / Ego 导出 `juejin.cn` Cookie（支持 `--cdp --fresh-profile` 临时窗口登录），在「设置 → 登录态导入」选择 JSON 导入。Cookie 只经 CDP 写入飞牛 Chrome 浏览器，不保存到应用数据目录，不写日志、不回显。
-- **Webhook Hub 通知**：四类事件各自独立开关，支持统一渠道 + 登录丢失 / 无法访问特殊渠道，另有定时心跳；推送内容为中文摘要并带事件字段，便于 Webhook Hub 路由。
+- **Webhook Hub 通知**：独立「通知」页统一配置；四类事件各自独立开关，支持统一渠道 + 登录丢失 / 无法访问特殊渠道，另有定时心跳；推送内容为中文摘要并带事件字段，便于 Webhook Hub 路由，并在页面展示最近通知发送记录。
 - **定时任务**：默认每天 `08:30`（可配置多个 `HH:MM`，最多 12 个）执行，每个时刻有 0–`RUN_JITTER_MIN` 分钟稳定随机延迟；失败后按 `RETRY_COOLDOWN_MIN` 重试，每天最多 `MAX_RETRIES` 次；登录丢失与手动运行不自动重试。
 - **试运行模式**：开启 `DRY_RUN`（设置 → 定时任务）后只检查登录、签到状态与免费次数，不点击签到/抽奖，适合首次在 NAS 上确认选择器与登录态是否正常。
 
 ## 安装
 
-1. 下载 release 中的 `juejin-claimer_1.0.0_all.fpk`（或运行 `node scripts/build-fpk.mjs` 自行打包）。
+1. 下载 release 中的 `juejin-claimer_1.1.0_all.fpk`（或运行 `node scripts/build-fpk.mjs --version 1.1.0` 自行打包）。
 2. 飞牛 fnOS → 应用中心 → 手动安装 → 选择 `.fpk` 文件。安装向导会先展示免责声明与使用说明。
 3. 在飞牛应用中心「Chrome 浏览器」（fygo-browser）窗口中打开 `https://juejin.cn` 并登录账号，保持至少一个标签页不关闭。
 4. 从飞牛桌面点击「掘金签到抽奖」图标打开管理界面；在「设置 → 登录态导入」点「重新检测登录态」确认已登录。若使用试运行模式，可先点「立即执行」验证页面与免费次数读取。
-5. 在「设置 → 通知与 Webhook」粘贴 Webhook Hub 会话接收 URL（可选特殊渠道），点击「发送测试通知」确认可达；保存设置后按需点「立即执行」。
+5. 在「通知」页粘贴 Webhook Hub 会话接收 URL（可选特殊渠道），保存后在「测试通知」卡片点击「通用测试」确认可达；需要让 Agent 调试时可到「设置 → Agent API 高权限密钥」生成临时 Key。
 
 > 首次使用建议先开启**试运行模式**并点一次「立即执行」，在「日志 → 纯日志 / 每一步截图日志」确认签到页与抽奖页正常识别后，再关闭试运行模式让定时任务真正签到抽奖。掘金页面可能改版，如果识别不到按钮或免费标记，请先查看轨迹截图与日志里的控件摘要。
 
 ## Webhook Hub 通知
 
-在「设置 → 通知与 Webhook」填写：
+在「通知」页填写：
 
 - **统一渠道 `WEBHOOK_URL`**：接收成功 / 失败 / 登录丢失 / 无法访问（各自开关）。
 - **特殊渠道 `WEBHOOK_SPECIAL_URL`**（可选）：只接收登录丢失 / 无法访问两类紧急事件。
@@ -52,6 +53,26 @@
 推送 JSON 主要字段：`source: "juejin-claimer"`、`app`、`event`（`run_success` / `run_failed` / `login_lost` / `unreachable` / `heartbeat` / `test`）、`level`、`message`、`time`、`host`、`run_id` / `journal_id`（每次运行附带）；成功事件另带 `prize`、`signed`、`signed_now`、`lottery_done`、`already_drawn`、`ore`，失败事件另带 `reason`，登录丢失另带 `login_state` / `reason` / `hint`，无法访问另带 `kind` / `title` / `detail`。建议在 Webhook Hub 里按 `event` 字段路由或按 `source` 过滤。
 
 > 通知 URL 中的 Token 属于凭据，只会在设置接口中脱敏显示，不会回显明文；界面中显示为 `http://host/hook/juejin-claimer/***`。
+
+## Agent API 高权限临时 Key（调试用）
+
+在「设置 → Agent API 高权限密钥」生成用途明确、带有效期的临时 Key：
+
+- 明文以 `jjk_` 开头，**只在生成时显示一次**，服务端只在 `<数据目录>/agent_keys.json` 保存 SHA-256 摘要；有效期 1–1440 分钟（默认 60），可随时吊销，到期或吊销后返回 401。
+- 管理页面本身仍只走飞牛统一网关 Unix Socket；**只有存在有效 Key 时**才额外监听独立 TCP 端口（默认 `0.0.0.0:8641`，可用 `AGENT_API_HOST` / `AGENT_API_PORT` 覆盖），吊销最后一个有效 Key 后自动停止监听。
+- 请求头使用 `Authorization: Bearer jjk_...` 或 `X-API-Key: jjk_...`；权限范围 `read` + `run`，高权限但不能通过 Agent API 管理其他 Key。
+- 只读接口：`GET /api/agent/health`（无需 Key）、`/me`、`/status`、`/overview`、`/history?limit=50`、`/journal/runs?limit=10`、`/journal/latest`、`/journal/run?id=`、`/journal/file?run=&name=`、`/logs?lines=200`、`/logs/archive?name=`、`/notifications`、`/settings`（脱敏）。
+- 触发接口（POST）：`/api/agent/actions/run-now`（JSON `{"dry_run": false}`）、`/login-check`、`/test-webhook`（JSON `{"event": "test"}`）、`/heartbeat`、`/rotate-logs`。
+
+```bash
+BASE="http://<NAS-IP>:8641/api/agent"
+curl -H "Authorization: Bearer jjk_..." "$BASE/status"
+curl -H "Authorization: Bearer jjk_..." "$BASE/journal/latest"
+curl -X POST -H "Authorization: Bearer jjk_..." -H "Content-Type: application/json" \
+  -d '{"dry_run": true}' "$BASE/actions/run-now"
+```
+
+> 从 NAS 以外的设备访问时，请确认飞牛防火墙 / Docker 网络允许该端口；如只想本机或 Tailscale 访问，可把 `AGENT_API_HOST` 设为对应网卡地址。调用日志只记录 Key 用途名称，不记录明文 Key。
 
 ## 日志与数据目录
 
@@ -66,6 +87,7 @@
 | `logs/lifecycle.log` | fpk 生命周期日志（安装/升级/启动/停止） |
 | `journal/<run_id>/journal.json` | 某次运行的步骤轨迹（动作、坐标、按钮文字、URL、截图索引） |
 | `journal/<run_id>/step-NN.png` | 该次运行的逐步截图 |
+| `agent_keys.json` | Agent API 临时 Key 记录（只存 SHA-256 摘要与元数据，不存明文） |
 
 ## 配置项（`juejin-claimer.env`）
 
@@ -85,6 +107,7 @@
 | `WEBHOOK_TIMEOUT` | `10` | Webhook 请求超时（秒） |
 | `LOG_ROTATE_HOURS` | `24` | 日志定时切割周期（小时），单文件超过 2MB 也会切割 |
 | `LOG_KEEP_FILES` | `14` | 历史归档保留份数 |
+| `AGENT_API_HOST` / `AGENT_API_PORT` | `0.0.0.0` / `8641` | Agent 调试 API 监听地址与端口（仅在生成有效 Key 后监听） |
 | `JOURNAL_RETENTION_DAYS` | `30` | 步骤轨迹保留天数（最多同时保留 30 次） |
 | `DRY_RUN` | `0` | 置 1 时只检查状态，不点击签到/抽奖 |
 | `WEB_TCP` / `WEB_HOST` / `WEB_PORT` | `0` / `127.0.0.1` / `39394` | 仅本地预览使用；NAS 上默认只走统一网关 Unix Socket |
@@ -133,12 +156,12 @@ python -m unittest tests.test_juejin_claimer -v
 python -m unittest tests.test_cdp_integration -v
 
 # 语法检查
-python -m py_compile vendor/app/juejin-claimer.py vendor/app/juejin_claimer_web.py
+python -m py_compile vendor/app/juejin-claimer.py vendor/app/juejin_claimer_web.py vendor/app/juejin_agent_api.py
 node --check vendor/app/ui/app.js
 
 # 打包（自动检查 LF、Python/JS 语法与 JSON 配置）
 node scripts/build-fpk.mjs
-# 产物：dist/juejin-claimer_1.0.0_all.fpk
+# 产物：dist/juejin-claimer_1.1.0_all.fpk
 ```
 
 参考工程：`epic-claimer-fpk`（统一网关 Web 界面、日志/轨迹、Cookie 导入与 fpk 打包结构）。前端设计遵循本机 `apple-design-skill` 语义令牌；日志终端固定深色配色为用户长期偏好。

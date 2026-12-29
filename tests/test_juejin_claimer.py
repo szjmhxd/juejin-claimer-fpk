@@ -632,5 +632,109 @@ class WebApiTests(unittest.TestCase):
         self.assertIn("ok", json.loads(body))
 
 
+    def test_08_agent_key_lifecycle_and_api(self):
+        import socket
+        old_host = os.environ.get("AGENT_API_HOST")
+        old_port = os.environ.get("AGENT_API_PORT")
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        free_port = s.getsockname()[1]
+        s.close()
+        os.environ["AGENT_API_HOST"] = "127.0.0.1"
+        os.environ["AGENT_API_PORT"] = str(free_port)
+        created_id = None
+        try:
+            code, body = self._get("/api/agent-keys")
+            self.assertEqual(code, 200)
+            self.assertIn("keys", json.loads(body))
+            code, body = self._post("/api/agent-keys", {"name": "单测调试", "ttl_minutes": 5})
+            self.assertEqual(code, 200, body)
+            data = json.loads(body)
+            token = data.get("key") or ""
+            self.assertTrue(token.startswith("jjk_"))
+            self.assertTrue(data["server"]["running"])
+            created_id = data["record"]["id"]
+            self.assertEqual(sorted(data["keys"][0]["scopes"]), ["read", "run"])
+            with open(os.path.join(self.tmp, "agent_keys.json"), encoding="utf-8") as fh:
+                raw = fh.read()
+            self.assertNotIn(token, raw)
+            self.assertIn("hash", raw)
+
+            agent_base = f"http://127.0.0.1:{free_port}"
+            with urllib.request.urlopen(agent_base + "/api/agent/health", timeout=5) as r:
+                self.assertEqual(json.loads(r.read().decode("utf-8"))["app"], "juejin-claimer")
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                urllib.request.urlopen(agent_base + "/api/agent/status", timeout=5)
+            self.assertEqual(cm.exception.code, 401)
+
+            def agent_get(path, key=token):
+                req = urllib.request.Request(agent_base + path, headers={"Authorization": "Bearer " + key})
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    return r.status, json.loads(r.read().decode("utf-8"))
+
+            def agent_post(path, payload, key=token, header="Authorization"):
+                headers = {"Content-Type": "application/json"}
+                headers[header] = ("Bearer " + key) if header == "Authorization" else key
+                req = urllib.request.Request(agent_base + path, data=json.dumps(payload).encode("utf-8"), method="POST", headers=headers)
+                try:
+                    with urllib.request.urlopen(req, timeout=5) as r:
+                        return r.status, json.loads(r.read().decode("utf-8"))
+                except urllib.error.HTTPError as exc:
+                    return exc.code, json.loads(exc.read().decode("utf-8"))
+
+            code, st = agent_get("/api/agent/status")
+            self.assertEqual(code, 200)
+            self.assertTrue(st["ok"])
+            self.assertIn("last_run", st)
+            code, ov = agent_get("/api/agent/overview")
+            self.assertTrue(ov["ok"])
+            code, logs = agent_get("/api/agent/logs?lines=5")
+            self.assertTrue(logs["ok"])
+            code, latest = agent_get("/api/agent/journal/latest")
+            self.assertTrue(latest["ok"])
+            code, notifs = agent_get("/api/agent/notifications")
+            self.assertTrue(notifs["ok"])
+            code, settings = agent_get("/api/agent/settings")
+            self.assertTrue(settings["ok"])
+            self.assertNotIn("topsecret", json.dumps(settings))
+            code, payload = agent_post("/api/agent/actions/run-now", {"dry_run": True}, header="X-API-Key")
+            self.assertIn(code, (202, 409), payload)
+
+            # 吊销后 Key 立即失效；最后一个有效 Key 被吊销后监听停止（连接被拒或 401 均可）
+            code, body = self._post("/api/agent-keys/revoke", {"id": created_id})
+            self.assertEqual(code, 200, body)
+            rev = json.loads(body)
+            self.assertFalse(rev["server"]["running"])
+            created_id = None
+            try:
+                agent_get("/api/agent/status")
+                self.fail("吊销最后一个 Key 后 Agent API 不应继续可用")
+            except urllib.error.HTTPError as exc:
+                self.assertEqual(exc.code, 401)
+            except urllib.error.URLError:
+                pass
+        finally:
+            if created_id:
+                try:
+                    self._post("/api/agent-keys/revoke", {"id": created_id})
+                except Exception:  # noqa: BLE001
+                    pass
+            for k, v in (("AGENT_API_HOST", old_host), ("AGENT_API_PORT", old_port)):
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_09_ui_has_notify_tab_and_standalone(self):
+        with urllib.request.urlopen(self.base + "/", timeout=5) as r:
+            html = r.read().decode("utf-8")
+        self.assertGreaterEqual(html.count('data-tab="notify"'), 2)
+        with urllib.request.urlopen(self.base + "/app.js", timeout=5) as r:
+            js = r.read().decode("utf-8")
+        self.assertIn("openStandalone", js)
+        self.assertIn("renderNotify", js)
+        self.assertIn("agentPanelHtml", js)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
