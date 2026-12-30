@@ -34,7 +34,7 @@ from urllib.parse import quote, urlparse
 from urllib.request import Request, ProxyHandler, build_opener
 
 APP_NAME = "juejin-claimer"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 APP_TITLE = "掘金签到抽奖"
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1633,6 +1633,42 @@ def next_scheduled_run(cfg, state, now=None):
     return runs[0] if runs else None
 
 
+def due_scheduled_run(cfg, state, now=None):
+    """返回当前已到点且尚未触发过的最近一次计划（含随机延迟，支持当日补跑）。
+
+    `upcoming_runs` 只返回未来计划，不能直接用于判断“到点”；这里按今天（含昨天跨午夜的
+    随机延迟）计算已到点计划，并用 state.schedule.last_triggered_key 保证同一计划只触发一次。
+    """
+    now = now or now_local()
+    times, _ = normalize_run_times(cfg.get("RUN_TIMES") or DEFAULTS["RUN_TIMES"])
+    if not times:
+        return None
+    sched = state.data.setdefault("schedule", {})
+    last_key = str(sched.get("last_triggered_key") or "")
+    today = now.date()
+    start_ts = datetime.combine(today, datetime.min.time()).timestamp()
+    now_ts = now.timestamp()
+    due = []
+    for day_offset in (-1, 0):
+        base_date = today + timedelta(days=day_offset)
+        for hm in times:
+            h, mi = map(int, hm.split(":"))
+            base_dt = datetime.combine(base_date, datetime.min.time()).replace(hour=h, minute=mi)
+            key = base_date.strftime("%Y-%m-%d") + " " + hm
+            if key <= last_key:
+                continue
+            ts = base_dt.timestamp() + _jitter_seconds(cfg, state, key)
+            # 只补跑“实际执行时刻”落在今天（或今天尚未到点）的计划，避免重启后补跑昨天更早的旧计划
+            if ts < start_ts and day_offset < 0:
+                continue
+            if ts <= now_ts:
+                due.append({"ts": ts, "text": iso_local(ts), "base": base_dt.strftime("%Y-%m-%d %H:%M"), "key": key})
+    if not due:
+        return None
+    due.sort(key=lambda r: r["ts"])
+    return due[-1]
+
+
 # ---------------------------------------------------------------------------
 # 核心流程：登录探测 / Cookie 导入 / 签到 + 免费抽奖
 # ---------------------------------------------------------------------------
@@ -2090,14 +2126,14 @@ def daemon_loop(module, cfg, state, log, runner, stop_event=None):
                 finally:
                     runner.finish_run()
                 continue
-            # 2) 定时任务
+            # 2) 定时任务：检查已到点且未触发过的计划（含随机延迟），触发成功后记为已消费
             now_ts = time.time()
-            nxt = next_scheduled_run(cfg, state)
-            if nxt and now_ts >= float(nxt.get("ts") or 0):
+            due = due_scheduled_run(cfg, state, now=now_local())
+            if due is not None:
                 if runner.trigger_run(trigger="scheduled"):
-                    # 标记本次计划已触发，避免同一时刻重复排队
-                    state.data.setdefault("schedule", {})["last_triggered_key"] = str(nxt.get("base") or "")
+                    state.data.setdefault("schedule", {})["last_triggered_key"] = str(due.get("key") or due.get("base") or "")
                     state.save()
+                    log(f"定时任务已触发：计划 {due.get('base')}（随机延迟后 {due.get('text')}）", "INFO")
             # 3) 失败重试
             retry = state.data.get("retry") or {}
             if retry and now_ts >= float(retry.get("at") or 0):

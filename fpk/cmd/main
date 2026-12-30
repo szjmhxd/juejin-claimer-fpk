@@ -92,12 +92,13 @@ start_app() {
   done
   # 飞牛统一网关默认走应用目录与 var 目录下的 app.sock（WEB_SOCKETS 留空即可）；不监听任何 TCP 端口。
   # 注意不在这里导出 WEB_HOST / WEB_PORT / WEB_SOCKETS / WEB_TCP，避免覆盖用户在 juejin-claimer.env 里的设置。
+  # Logger 已自行写入 claimer.log；标准输出必须丢弃，否则 print() 会让日志每行重复一次
   JUEJIN_CLAIMER_DATA_DIR="${DATA_DIR}" \
     JUEJIN_BASE_PATH="${GATEWAY_PREFIX}" \
     TRIM_APPDEST="${APP_DIR}" \
     TRIM_PKGVAR="${DATA_DIR}" \
     TZ="${TZ:-Asia/Shanghai}" \
-    nohup "${py}" "${SCRIPT}" --daemon >> "${LOG_FILE}" 2>&1 < /dev/null &
+    nohup "${py}" "${SCRIPT}" --daemon > /dev/null 2>> "${LOG_DIR}/daemon.err" < /dev/null &
   echo $! > "${PID_FILE}"
   local i=0
   while [ "${i}" -lt 10 ]; do

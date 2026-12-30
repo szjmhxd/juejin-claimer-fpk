@@ -35,7 +35,7 @@
 
 ## 安装
 
-1. 下载 release 中的 `juejin-claimer_1.1.0_all.fpk`（或运行 `node scripts/build-fpk.mjs --version 1.1.0` 自行打包）。
+1. 下载 release 中的 `juejin-claimer_1.1.1_all.fpk`（或运行 `node scripts/build-fpk.mjs --version 1.1.1` 自行打包）。
 2. 飞牛 fnOS → 应用中心 → 手动安装 → 选择 `.fpk` 文件。安装向导会先展示免责声明与使用说明。
 3. 在飞牛应用中心「Chrome 浏览器」（fygo-browser）窗口中打开 `https://juejin.cn` 并登录账号，保持至少一个标签页不关闭。
 4. 从飞牛桌面点击「掘金签到抽奖」图标打开管理界面；在「设置 → 登录态导入」点「重新检测登录态」确认已登录。若使用试运行模式，可先点「立即执行」验证页面与免费次数读取。
@@ -161,7 +161,7 @@ node --check vendor/app/ui/app.js
 
 # 打包（自动检查 LF、Python/JS 语法与 JSON 配置）
 node scripts/build-fpk.mjs
-# 产物：dist/juejin-claimer_1.1.0_all.fpk
+# 产物：dist/juejin-claimer_1.1.1_all.fpk
 ```
 
 参考工程：`epic-claimer-fpk`（统一网关 Web 界面、日志/轨迹、Cookie 导入与 fpk 打包结构）。前端设计遵循本机 `apple-design-skill` 语义令牌；日志终端固定深色配色为用户长期偏好。

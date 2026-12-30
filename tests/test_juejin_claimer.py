@@ -261,6 +261,47 @@ class ScheduleTests(unittest.TestCase):
             nxt = lib.next_scheduled_run(cfg, state, now=lib.datetime(2026, 12, 29, 23, 0, 0))
             self.assertEqual(nxt["base"], "2026-12-30 08:30")
 
+    def test_due_scheduled_run_fires_after_base_time_and_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = make_cfg(tmp, RUN_TIMES="08:30", RUN_JITTER_MIN=0)
+            state = lib.State(os.path.join(tmp, "state.json"))
+            state.load()
+            before = lib.datetime(2026, 12, 30, 8, 29, 0)
+            self.assertIsNone(lib.due_scheduled_run(cfg, state, now=before))
+            due = lib.due_scheduled_run(cfg, state, now=lib.datetime(2026, 12, 30, 14, 0, 0))
+            self.assertIsNotNone(due)
+            self.assertEqual(due["base"], "2026-12-30 08:30")
+            state.data.setdefault("schedule", {})["last_triggered_key"] = due["key"]
+            state.save()
+            self.assertIsNone(lib.due_scheduled_run(cfg, state, now=lib.datetime(2026, 12, 30, 14, 1, 0)))
+            # 次日同一时刻会再次到期
+            nxt = lib.due_scheduled_run(cfg, state, now=lib.datetime(2026, 12, 31, 8, 31, 0))
+            self.assertIsNotNone(nxt)
+            self.assertEqual(nxt["base"], "2026-12-31 08:30")
+
+    def test_due_scheduled_run_waits_for_jitter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = make_cfg(tmp, RUN_TIMES="08:30", RUN_JITTER_MIN=20)
+            state = lib.State(os.path.join(tmp, "state.json"))
+            state.load()
+            state.data.setdefault("schedule", {}).setdefault("jitter", {})["2026-12-30 08:30"] = 600
+            state.save()
+            self.assertIsNone(lib.due_scheduled_run(cfg, state, now=lib.datetime(2026, 12, 30, 8, 39, 59)))
+            due = lib.due_scheduled_run(cfg, state, now=lib.datetime(2026, 12, 30, 8, 40, 1))
+            self.assertIsNotNone(due)
+            self.assertEqual(due["base"], "2026-12-30 08:30")
+
+    def test_due_scheduled_run_catches_latest_missed_slot_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = make_cfg(tmp, RUN_TIMES="08:30,12:00", RUN_JITTER_MIN=0)
+            state = lib.State(os.path.join(tmp, "state.json"))
+            state.load()
+            due = lib.due_scheduled_run(cfg, state, now=lib.datetime(2026, 12, 30, 13, 0, 0))
+            self.assertEqual(due["base"], "2026-12-30 12:00")
+            state.data.setdefault("schedule", {})["last_triggered_key"] = due["key"]
+            state.save()
+            self.assertIsNone(lib.due_scheduled_run(cfg, state, now=lib.datetime(2026, 12, 30, 13, 1, 0)))
+
 
 class ConfigStateTests(unittest.TestCase):
     def test_defaults_and_env_save(self):
